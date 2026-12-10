@@ -77,42 +77,106 @@ function drawImg(g, im, x, y, s) {
 const SCALE = 0.78;                        // velikost vůči dřívějšímu 3D šálku
 function drawCup(g, x, y, h, c, alpha) {
   const s = SCALE * (h / H_REF) / M.unit;  // vyrenderované px → css px
-  // snímky se nepřelínají (dvojité ouško by vypadalo jako duch), jen se přepnou na nejbližší
-  const i = Math.round(((c.rot % 360) + 360) % 360 / (360 / FR)) % FR;
+  // mezi sousedními snímky (5°) se jemně prolíná, takže otáčení nepůsobí trhaně
+  const f = ((c.rot % 360) + 360) % 360 / (360 / FR);
+  const i0 = Math.floor(f) % FR, i1 = (i0 + 1) % FR, fr = f - Math.floor(f);
   blend(g, layers(c), alpha, v => {
     if (v === 'coffee' && c.drain > 0.002) {
-      // dopito: hladina klesá (snímky při −30°)
       const im = frameOf('drain', Math.round(c.drain * (DR - 1)), DR);
       if (im) drawImg(g, im, x, y, s);
       return;
     }
-    const im = frameOf(v, i, FR) || frameOf(v.replace('_saucer', ''), i, FR);
-    if (im) drawImg(g, im, x, y, s);
+    const a = g.globalAlpha;
+    const A = frameOf(v, fr < 0.5 ? i0 : i1, FR) || frameOf(v.replace('_saucer', ''), i0, FR);
+    if (!A) return;
+    drawImg(g, A, x, y, s);
+    // druhý snímek jen přes střed přechodu, ať nevzniká dvojité ouško
+    const B = imgs[v]?.[fr < 0.5 ? i1 : i0];
+    const w = fr < 0.5 ? fr : 1 - fr;
+    if (B?.ok && w > 0.06) { g.globalAlpha = a * w; drawImg(g, B.im, x, y, s); }
   });
   g.globalAlpha = 1;
 }
 
-/* ---------- pára: měkké vlnící se pruhy ---------- */
+/* ---------- kávová zrna z Blenderu (24 natočení v jednom obrázku) ---------- */
+const beanSheet = new Image();
+beanSheet.decoding = 'async';
+let beansOk = false;
+beanSheet.onload = () => (beanSheet.decode ? beanSheet.decode().catch(() => {}) : Promise.resolve()).then(() => (beansOk = true));
+const BEANS = [];
+{
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 14; i++) {
+    BEANS.push({ a: (i / 14) * Math.PI * 2 + rnd() * 0.3, r: 1.75 + rnd() * 1.2, y: -0.35 + rnd() * 1.9, s: 0.42 + rnd() * 0.2, rx: rnd() * 24, sp: 0.4 + rnd() * 0.8, ph: rnd() * 6 });
+  }
+}
+function drawBeans(g, c, t, back) {
+  if (!beansOk || c.beans < 0.01) return;
+  const unit = SCALE * c.h / H_REF, narrow = mobile.matches ? 0.72 : 1;
+  for (let i = 0; i < BEANS.length; i++) {
+    const b = BEANS[i];
+    const a = b.a + c.rot * Math.PI / 180 * 0.35 * b.sp;
+    const z = Math.sin(a);
+    if ((z < 0) !== back) continue;
+    const k = 1 + z * 0.12;                                  // blíž = větší
+    const x = c.x + Math.cos(a) * b.r * unit * narrow;
+    const y = c.y - (b.y + Math.sin(t * 0.6 + b.ph) * 0.06) * unit + z * b.r * 0.6 * unit * 0.42;
+    const size = b.s * unit * k * c.beans;
+    const fi = (Math.floor(b.rx + t * 2.4 * b.sp + c.rot * 0.25) % 24 + 24) % 24;
+    g.globalAlpha = Math.min(1, c.beans * 1.4) * (back ? 0.9 : 1);
+    g.drawImage(beanSheet, (fi % 6) * 192, Math.floor(fi / 6) * 192, 192, 192, x - size / 2, y - size / 2, size, size);
+  }
+  g.globalAlpha = 1;
+}
+
+/* ---------- pára: 24 předkreslených fází v jednom plátně, za běhu jen drawImage ---------- */
+const STEAM_N = 48, SW = 96, SH = 192;
+let steamSheet = null;
+function makeSteam() {
+  const cv = document.createElement('canvas');
+  cv.width = SW * STEAM_N; cv.height = SH;
+  const g = cv.getContext('2d');
+  const OFF = 20000, H = SH * 0.92, W = SW * 0.3, x0 = SW / 2, y0 = SH - 4;
+  g.lineCap = 'round'; g.strokeStyle = '#000';
+  g.shadowColor = '#fff'; g.shadowBlur = 7; g.shadowOffsetX = OFF;
+  for (let n = 0; n < STEAM_N; n++) {
+    const t = (n / STEAM_N) * Math.PI * 2 / 1.1 * 1.0;     // jedna perioda hlavní vlny
+    [[-0.32, 0, 1, 0.9], [0.22, 1.7, 0.85, 0.65], [0.02, 3.4, 0.7, 0.55]].forEach(([dx, seed, k, al]) => {
+      g.globalAlpha = al;
+      g.lineWidth = 7 * k;
+      g.beginPath();
+      for (let j = 0; j <= 24; j++) {
+        const u = j / 24, yy = y0 - u * H * k;
+        const xx = x0 + n * SW + dx * W + (Math.sin(u * 5.5 - t * 1.1 + seed * 6) * 0.42 * u + Math.sin(u * 11 - t * 2.2 + seed) * 0.12 * u) * W;
+        j ? g.lineTo(xx - OFF, yy) : g.moveTo(xx - OFF, yy);
+      }
+      g.stroke();
+    });
+  }
+  // nahoře a dole jemně vytratit
+  g.globalAlpha = 1; g.shadowColor = 'transparent'; g.globalCompositeOperation = 'destination-in';
+  const gr = g.createLinearGradient(0, 0, 0, SH);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.45, 'rgba(0,0,0,1)'); gr.addColorStop(0.85, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, cv.width, SH);
+  steamSheet = cv;
+  // tmavá verze pro světlé pozadí
+  const dk = document.createElement('canvas');
+  dk.width = cv.width; dk.height = SH;
+  const d = dk.getContext('2d');
+  d.drawImage(cv, 0, 0); d.globalCompositeOperation = 'source-in'; d.fillStyle = '#8f8a83'; d.fillRect(0, 0, dk.width, SH);
+  steamSheet.dark = dk;
+}
 function drawSteam(g, x, y, h, alpha, dark, t) {
   if (alpha < 0.01) return;
-  const H = h * 0.62 * SCALE, W = h * 0.2 * SCALE, OFF = 20000;
-  g.save();
-  g.lineCap = 'round';
-  g.strokeStyle = '#000';
-  g.shadowColor = dark ? `rgba(255,255,255,${0.55 * alpha})` : `rgba(143,138,131,${0.42 * alpha})`;
-  g.shadowBlur = Math.max(4, h * 0.05);
-  g.shadowOffsetX = OFF;
-  [[-0.32, 0, 1], [0.22, 1.7, 0.85], [0.02, 3.4, 0.7]].forEach(([dx, seed, k]) => {
-    g.lineWidth = Math.max(2, h * 0.035 * k);
-    g.beginPath();
-    for (let j = 0; j <= 24; j++) {
-      const u = j / 24, yy = y - u * H * k;
-      const xx = x + dx * W + (Math.sin(u * 5.5 - t * 1.1 + seed * 6) * 0.42 * u + Math.sin(u * 11 - t * 1.7 + seed) * 0.12 * u) * W;
-      j ? g.lineTo(xx - OFF, yy) : g.moveTo(xx - OFF, yy);
-    }
-    g.stroke();
-  });
-  g.restore();
+  if (!steamSheet) makeSteam();
+  const f = (t / (Math.PI * 2 / 1.1)) * STEAM_N, n = Math.floor(f) % STEAM_N, fr = f - Math.floor(f);
+  const H = h * 0.62 * SCALE, W = H * SW / SH, src = dark ? steamSheet : steamSheet.dark, A = alpha * (dark ? 0.55 : 0.42);
+  g.globalAlpha = A * (1 - fr);
+  g.drawImage(src, n * SW, 0, SW, SH, x - W / 2, y - H, W, H);
+  g.globalAlpha = A * fr;
+  g.drawImage(src, ((n + 1) % STEAM_N) * SW, 0, SW, SH, x - W / 2, y - H, W, H);
+  g.globalAlpha = 1;
 }
 
 /* Rezervace: šálků je tolik, kolik osob. Rozestavení na stole (v šířkách podšálku). */
@@ -130,7 +194,9 @@ function drawCups(g, c, t) {
   const steamA = c.steam * (1 - c.fill[2]);
   const rimUp = 0.4 * SCALE;                       // okraj šálku nad kotvou, v násobcích h
   if (count <= 1 && n < 1.01) {
+    drawBeans(g, c, t, true);
     drawCup(g, c.x, c.y, c.h, c, 1);
+    drawBeans(g, c, t, false);
     drawSteam(g, c.x, c.y - c.h * rimUp, c.h, steamA, c.theme === 'dark', t);
     return;
   }
@@ -156,7 +222,7 @@ const sections = stages.map(s => s.closest('section, footer, header') || s.paren
 function poseOf(el) {
   const d = el.dataset;
   return {
-    rot: +(d.rot || 0), spin: +(d.spin || 0), fit: +(d.fit || 0.8), saucer: +(d.saucer || 0), steam: +(d.steam || 0),
+    rot: +(d.rot || 0), beans: +(d.beans || 0), spin: +(d.spin || 0), fit: +(d.fit || 0.8), saucer: +(d.saucer || 0), steam: +(d.steam || 0),
     fill: d.fillNow || d.fill || 'coffee', theme: d.theme || 'light', byW: d.by === 'w', cups: +(d.cups || 1), drain: +(d.drain || 0)
   };
 }
@@ -184,7 +250,7 @@ function poseFor(k, secRect, stageRect, dt) {
   st.cups = st.cups == null ? p.cups : lerp(st.cups, p.cups, first ? 1 : 1 - Math.exp(-dt * 7));
   const shown = clamp01((vh - secRect.top) / Math.max(1, Math.min(secRect.height, vh)));
   const drain = p.drain ? smooth(clamp01((shown - 0.35) / 0.6)) * p.drain : 0;
-  return { x, y, h, rot: st.rot, saucer: p.saucer, steam: p.steam * (1 - drain), fill: st.fill, theme: p.theme, cups: st.cups, drain };
+  return { x, y, h, rot: st.rot, beans: p.beans, saucer: p.saucer, steam: p.steam * (1 - drain), fill: st.fill, theme: p.theme, cups: st.cups, drain };
 }
 
 /*
@@ -214,6 +280,7 @@ function drawTravel(dt, t) {
     h: lerp(A.h, B.h, tt) * (1 - 0.48 * arc),
     rot: lerp(A.rot, B.rot, tt) + arc * 40,
     saucer: lerp(A.saucer, B.saucer, tt),
+    beans: lerp(A.beans, B.beans, tt),
     steam: lerp(A.steam, B.steam, tt) * (1 - arc),
     fill: A.fill.map((v, i) => lerp(v, B.fill[i], tt)),
     theme: tt < 0.5 ? A.theme : B.theme,
@@ -277,7 +344,7 @@ function resize() {
 let lenis = null;
 function setLenis() {
   const want = !mobile.matches && !reduce.matches;
-  if (want && !lenis) lenis = new Lenis({ autoRaf: false, anchors: { offset: -navH }, lerp: 0.12, wheelMultiplier: 1 });
+  if (want && !lenis) lenis = new Lenis({ autoRaf: false, anchors: { offset: -navH }, lerp: 0.1, wheelMultiplier: 1 });
   if (!want && lenis) { lenis.destroy(); lenis = null; }
 }
 
@@ -326,6 +393,7 @@ requestAnimationFrame(t => { last = t; frame(t); });
 const ready = () => { root.classList.add('cup-ready'); document.dispatchEvent(new Event('cupready')); };
 const keyFrames = order(FR).slice(0, Math.ceil(FR / 6));
 Promise.all(keyFrames.map(i => load('coffee', i))).then(ready);
+beanSheet.src = BASE + 'bean.webp';
 setTimeout(ready, 5000);
 (async () => {
   await Promise.all(keyFrames.map(i => load('coffee', i)));
