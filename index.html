@@ -201,6 +201,9 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
 
 /* galerie */
 .gal-stage{display:none}
+.stage{position:relative}
+.cup-note{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);z-index:2;margin:0;padding:6px 14px 4px;border-radius:99px;background:var(--c-brown);color:var(--c-cream);font:600 .9375rem/1.3 var(--f-text);white-space:nowrap}
+.no-webgl .cup-note{display:none}
 .gallery{display:flex;gap:var(--s-4);overflow-x:auto;scroll-snap-type:x mandatory;margin-top:var(--s-7);padding-bottom:var(--s-3)}
 .gallery > *{flex:0 0 min(78vw,380px);aspect-ratio:4/5;scroll-snap-align:start;border-radius:var(--r);overflow:hidden;margin:0}
 .gallery img{width:100%;height:100%;object-fit:cover}
@@ -389,7 +392,7 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
 
   <section class="band cream light tall" id="oteviraci-doba" aria-labelledby="hours-title">
     <div class="wrap split">
-      <div class="pin"><div class="stage" data-stage data-rot="-40" data-tilt="14" data-spin="60" data-fit=".52" data-steam="1" data-fill="coffee" aria-hidden="true"></div></div>
+      <div class="pin"><div class="stage" data-stage id="hours-stage" data-rot="-40" data-tilt="22" data-spin="60" data-fit=".52" data-steam="1" data-fill="coffee" aria-hidden="true"><p class="cup-note" hidden></p></div></div>
       <div class="txt side">
         <div>
           <h2 id="hours-title">Otevírací doba.</h2>
@@ -425,7 +428,7 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
 
   <section class="band white light tall" id="rezervace" aria-labelledby="book-title">
     <div class="wrap split split--rev">
-      <div class="pin"><div class="stage" data-stage data-rot="0" data-tilt="24" data-spin="50" data-fit=".52" data-saucer="1" data-steam="1" data-fill="coffee" aria-hidden="true"></div></div>
+      <div class="pin"><div class="stage" data-stage id="book-stage" data-rot="0" data-tilt="30" data-spin="50" data-fit=".52" data-saucer="1" data-steam="1" data-fill="coffee" data-cups="2" aria-hidden="true"></div></div>
       <div class="txt">
         <h2 id="book-title">Rezervujte si stůl.</h2>
         <div class="rule"></div>
@@ -476,7 +479,7 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
       </div>
       <div class="ctas"><a class="btn btn--fill" href="https://mapy.cz/zakladni?q=Var%C5%A1avsk%C3%A1%2013%2C%20%C3%9Ast%C3%AD%20nad%20Labem">Otevřít mapu</a></div>
     </div>
-    <div class="pin"><div class="stage" data-stage data-rot="-30" data-tilt="20" data-fit=".55" data-beans=".7" data-steam="1" data-fill="coffee" data-theme="dark" aria-hidden="true"></div></div>
+    <div class="pin"><div class="stage" data-stage data-rot="-30" data-tilt="38" data-fit=".55" data-beans=".7" data-steam="1" data-fill="coffee" data-drain="1" data-theme="dark" aria-hidden="true"></div></div>
   </div>
   <div class="wrap">
     <div class="legal">
@@ -515,6 +518,9 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
   else if(today && now<today[0]){ msg='Dnes otevíráme v '+today[0]+':00'; }
   else { var d, i; for(i=1;i<8;i++){ d=(wd+i)%7; if(hours[d]) break; } msg='Otevíráme '+(i===1?'zítra':acc[d])+' v '+hours[d][0]+':00'; }
   txt.textContent=msg; if(!open) el.classList.add('is-closed');
+  // šálek u otevírací doby: otevřeno = kouří se z něj, zavřeno = prázdný a studený
+  var st=document.getElementById('hours-stage');
+  if(st && !open){ st.dataset.fill='empty'; st.dataset.steam='0'; var n=st.querySelector('.cup-note'); n.textContent='Teď máme zavřeno. '+msg+'.'; n.hidden=false; }
 })();
 
 // Rezervace: časy po půl hodině, poslední začátek hodinu a půl před zavřením
@@ -529,6 +535,9 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
   }
   var n=new Date(), local=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0');
   date.min=local; date.addEventListener('change',fill); fill();
+  // šálků na stole je tolik, kolik osob
+  var bs=document.getElementById('book-stage');
+  if(bs){ var sync=function(){ bs.dataset.cups=f.lide.value; }; f.lide.addEventListener('change',sync); sync(); }
   f.addEventListener('submit',function(e){
     e.preventDefault();
     if(!f.checkValidity() || !sel.value){ status.textContent='Vyplňte prosím den, čas, jméno, telefon a souhlas.'; return; }

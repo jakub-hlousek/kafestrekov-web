@@ -4,7 +4,7 @@ import {
   LatheGeometry, TorusGeometry, CircleGeometry, PlaneGeometry,
   MeshPhysicalMaterial, MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial,
   CanvasTexture, PMREMGenerator, SphereGeometry, InstancedMesh, Object3D, DirectionalLight, Color,
-  SRGBColorSpace, NeutralToneMapping, BufferGeometry, BufferAttribute, DoubleSide, RepeatWrapping, MathUtils
+  SRGBColorSpace, NeutralToneMapping, BufferGeometry, Vector3, BufferAttribute, DoubleSide, RepeatWrapping, MathUtils
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -376,7 +376,8 @@ function poseOf(el) {
   return {
     rot: +(d.rot || 0), tilt: +(d.tilt || 12), spin: +(d.spin || 0),
     fit: +(d.fit || 0.8), beans: +(d.beans || 0), saucer: +(d.saucer || 0), steam: +(d.steam || 0),
-    fill: d.fillNow || d.fill || 'coffee', theme: d.theme || 'light', byW: d.by === 'w'
+    fill: d.fillNow || d.fill || 'coffee', theme: d.theme || 'light', byW: d.by === 'w',
+    cups: +(d.cups || 1), drain: +(d.drain || 0)
   };
 }
 const fills = ['coffee', 'matcha', 'cream'];
@@ -427,7 +428,12 @@ function poseFor(k, secRect, stageRect, dt) {
   const y = desktop && pinned ? navH + (vh - navH) / 2 : yT;
   const fillT = fills.map(f => (p.fill === f ? 1 : 0));
   st.fill = st.fill ? st.fill.map((v, n) => lerp(v, fillT[n], first ? 1 : 1 - Math.exp(-dt * 6))) : fillT;
-  return { x, y, h, rot: st.rot, tilt: p.tilt, saucer: p.saucer, steam: p.steam, beans: p.beans, fill: st.fill, theme: p.theme };
+  // počet šálků (rezervace) plynule: nový šálek vyroste, odebraný zmizí
+  st.cups = st.cups == null ? p.cups : lerp(st.cups, p.cups, first ? 1 : 1 - Math.exp(-dt * 7));
+  // dopito: jak se patička ukazuje, káva ubývá až na dno
+  const shown = clamp01((vh - secRect.top) / Math.max(1, Math.min(secRect.height, vh)));
+  const drain = p.drain ? smooth(clamp01((shown - 0.35) / 0.6)) * p.drain : 0;
+  return { x, y, h, rot: st.rot, tilt: p.tilt, saucer: p.saucer, steam: p.steam * (1 - drain), beans: p.beans, fill: st.fill, theme: p.theme, cups: st.cups, drain };
 }
 
 function place(c) {
@@ -442,6 +448,14 @@ function place(c) {
   shadow.material.opacity = (0.35 + 0.35 * (1 - c.saucer)) * (c.theme === 'dark' ? 0.5 : 0.8);
 
   matchaMat.opacity = c.fill[1];
+  // prázdný šálek (zavřeno): káva zmizí, je vidět dno
+  coffeeMat.opacity = Math.min(1, c.fill[0] + c.fill[1] + c.fill[2]);
+  coffee.visible = coffeeMat.opacity > 0.01;
+  const dr = c.drain || 0;
+  const ly = lerp(FILL_Y, 0.19, dr);
+  const lr = ly >= 0.3 ? outerR(ly) - WALL - 0.006 : lerp(0.64, outerR(0.3) - WALL - 0.006, (ly - 0.19) / 0.11);
+  coffee.position.y = ly; matcha.position.y = ly + 0.003;
+  coffee.scale.setScalar(lr / fillR); matcha.scale.setScalar(lr / fillR);
   const cr = c.fill[2];
   cream.visible = cr > 0.02;
   cream.scale.setScalar(Math.max(cr, 0.001));
@@ -467,6 +481,41 @@ function place(c) {
     });
     beans.instanceMatrix.needsUpdate = true;
   }
+}
+
+/* Rezervace: šálků je tolik, kolik osob. Rozestavení na stole (v šířkách podšálku). */
+const LAYOUT = {
+  1: [[0, 0]],
+  2: [[-0.52, 0], [0.52, 0]],
+  3: [[-0.56, -0.42], [0.56, -0.42], [0, 0.5]],
+  4: [[-0.56, -0.48], [0.56, -0.48], [-0.56, 0.52], [0.56, 0.52]]
+};
+const GROUP = { 1: 1, 2: 0.62, 3: 0.56, 4: 0.5 };
+const tmp = new Vector3();
+function drawCups(c) {
+  const n = Math.max(1, Math.min(4, c.cups || 1));
+  const full = Math.round(n);                  // cílové rozestavení
+  const lo = Math.floor(n), grow = n - lo;     // rozpracovaný šálek při změně
+  const count = Math.ceil(n - 0.001);
+  if (count <= 1 && n < 1.01) { body.position.set(0, -H_REF / 2, 0); body.scale.setScalar(1); place(c); renderer.render(scene, camera); return; }
+  const g = lerp(GROUP[Math.max(1, lo)] || 1, GROUP[Math.min(4, lo + 1)] || GROUP[4], grow);
+  const lay = LAYOUT[Math.max(count, full)] || LAYOUT[4];
+  place(c);
+  const s = rig.scale.x, steamA = steamMat.uniforms.uAlpha.value;
+  for (let i = 0; i < count; i++) {
+    const [ox, oz] = lay[i] || [0, 0];
+    const appear = i < lo ? 1 : grow;          // nový šálek vyroste z nuly
+    body.position.set(ox * W_REF * g, -H_REF / 2 * g * appear, oz * W_REF * g);
+    body.scale.setScalar(g * appear);
+    beans.visible = false;
+    // pára nad každým šálkem
+    rig.updateMatrixWorld(true);
+    steam.position.copy(rig.localToWorld(tmp.set(ox * W_REF * g, H_REF * g * appear / 2 + 0.05, oz * W_REF * g)));
+    steam.scale.setScalar(s * g * appear);
+    steamMat.uniforms.uAlpha.value = steamA * appear;
+    renderer.render(scene, camera);
+  }
+  body.position.set(0, -H_REF / 2, 0); body.scale.setScalar(1);
 }
 
 let first = true, last = performance.now(), running = true;
@@ -505,7 +554,9 @@ function drawTravel(dt) {
     steam: lerp(A.steam, B.steam, t) * (1 - arc),
     beans: lerp(A.beans, B.beans, t),
     fill: A.fill.map((v, i) => lerp(v, B.fill[i], t)),
-    theme: t < 0.5 ? A.theme : B.theme
+    theme: t < 0.5 ? A.theme : B.theme,
+    cups: t < 0.5 ? A.cups : B.cups,
+    drain: lerp(A.drain, B.drain, t)
   };
   // jemné dojíždění, ať šálek působí, že opravdu jede
   const k = 1;   // přesně se scrollem, žádné dojíždění (působilo jako lag)
@@ -513,8 +564,7 @@ function drawTravel(dt) {
   glide.y = glide.y === null ? c.y : lerp(glide.y, c.y, k);
   glide.h = glide.h === null ? c.h : lerp(glide.h, c.h, k);
   c.x = glide.x; c.y = glide.y; c.h = glide.h;
-  place(c);
-  renderer.render(scene, camera);
+  drawCups(c);
 }
 
 function draw(now) {
@@ -534,10 +584,10 @@ function draw(now) {
     if (bottom - top < 1) continue;   // sekce není vidět
     const stRect = stages[k].getBoundingClientRect();
     if (stRect.width < 1) continue;            // stage je skrytá
-    place(poseFor(k, sec, stRect, dt));
+    const c = poseFor(k, sec, stRect, dt);
     renderer.setScissor(0, vh - bottom, vw, bottom - top);
     renderer.setScissorTest(true);
-    renderer.render(scene, camera);
+    drawCups(c);
   }
   first = false;
 }
