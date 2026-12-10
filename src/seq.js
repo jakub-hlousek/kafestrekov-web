@@ -29,12 +29,31 @@ function load(v, i) {
   return slot.p;
 }
 // nejbližší už načtený snímek (při načítání po částech chybí mezisnímky)
+/* Snímky kolem aktuálního natočení se předem dekódují do ImageBitmap (hotová bitmapa pro GPU),
+   takže při otáčení prohlížeč nic nedekóduje. Vzdálené bitmapy se uvolní, ať iPhone nedojde paměť. */
+const AHEAD = 10, KEEP = 18, canBmp = typeof createImageBitmap === 'function';
+function warm(v, i, n) {
+  const set = imgs[v];
+  if (!set || !canBmp) return;
+  for (let d = -AHEAD; d <= AHEAD; d++) {
+    const sl = set[(i + d + n) % n];
+    if (sl && sl.ok && !sl.req) sl.req = createImageBitmap(sl.im).then(b => { sl.bmp = b; }, () => {});
+  }
+  for (let j = 0; j < n; j++) {
+    const sl = set[j];
+    if (sl && sl.bmp) {
+      const dd = Math.min(Math.abs(j - i), n - Math.abs(j - i));
+      if (dd > KEEP) { sl.bmp.close?.(); sl.bmp = null; sl.req = null; }
+    }
+  }
+}
+const pic = sl => sl.bmp || sl.im;
 function frameOf(v, i, n) {
   const set = imgs[v];
   if (!set) return null;
   for (let d = 0; d <= n / 2; d++) {
-    const a = set[(i + d) % n]; if (a && a.ok) return a.im;
-    const b = set[(i - d + n) % n]; if (b && b.ok) return b.im;
+    const a = set[(i + d) % n]; if (a && a.ok) return pic(a);
+    const b = set[(i - d + n) % n]; if (b && b.ok) return pic(b);
   }
   return null;
 }
@@ -99,7 +118,8 @@ function drawCup(g, x, y, h, c, alpha) {
     // druhý snímek jen přes střed přechodu, ať nevzniká dvojité ouško
     const B = imgs[v]?.[fr < 0.5 ? i1 : i0];
     const w = fr < 0.5 ? fr : 1 - fr;
-    if (B?.ok && w > 0.06) { g.globalAlpha = a * w; drawImg(g, B.im, x, y, s); }
+    if (B?.ok && w > 0.06) { g.globalAlpha = a * w; drawImg(g, pic(B), x, y, s); }
+    warm(v, i0, FR);
   });
   g.globalAlpha = 1;
 }
@@ -108,7 +128,11 @@ function drawCup(g, x, y, h, c, alpha) {
 const beanSheet = new Image();
 beanSheet.decoding = 'async';
 let beansOk = false;
-beanSheet.onload = () => (beanSheet.decode ? beanSheet.decode().catch(() => {}) : Promise.resolve()).then(() => (beansOk = true));
+let beanBmp = null;
+beanSheet.onload = () => (beanSheet.decode ? beanSheet.decode().catch(() => {}) : Promise.resolve()).then(() => {
+  beansOk = true;
+  if (canBmp) createImageBitmap(beanSheet).then(b => (beanBmp = b), () => {});
+});
 const BEANS = [];
 {
   let seed = 11;
@@ -129,9 +153,16 @@ function drawBeans(g, c, t, back) {
     const x = c.x + Math.cos(a) * b.r * unit * narrow;
     const y = c.y - (b.y + Math.sin(t * 0.6 + b.ph) * 0.06) * unit + z * b.r * 0.6 * unit * 0.42;
     const size = b.s * unit * k * c.beans;
-    const fi = (Math.floor(b.rx + t * 2.4 * b.sp + c.rot * 0.25) % 24 + 24) % 24;
-    g.globalAlpha = Math.min(1, c.beans * 1.4) * (back ? 0.9 : 1);
-    g.drawImage(beanSheet, (fi % 6) * 192, Math.floor(fi / 6) * 192, 192, 192, x - size / 2, y - size / 2, size, size);
+    // 72 natočení po 5°, mezi sousedními se plynule prolíná
+    const ff = b.rx * 3 + t * 5 * b.sp + c.rot * 0.6;
+    const f0 = Math.floor(ff), fr = ff - f0, i0 = ((f0 % 72) + 72) % 72, i1 = (i0 + 1) % 72;
+    const al = Math.min(1, c.beans * 1.4) * (back ? 0.9 : 1);
+    g.globalAlpha = al;
+    g.drawImage(beanBmp || beanSheet, (i0 % 12) * 160, Math.floor(i0 / 12) * 160, 160, 160, x - size / 2, y - size / 2, size, size);
+    if (fr > 0.04) {
+      g.globalAlpha = al * fr;
+      g.drawImage(beanBmp || beanSheet, (i1 % 12) * 160, Math.floor(i1 / 12) * 160, 160, 160, x - size / 2, y - size / 2, size, size);
+    }
   }
   g.globalAlpha = 1;
 }
@@ -264,6 +295,7 @@ function poseFor(k, secRect, stageRect, dt) {
   projíždí obrazovkou, šálek se zmenší, sjede na šev mezi barvami
   (tam je jen okraj sekcí, žádný text) a přesune se do sloupce další sekce.
 */
+let lastBox = null;
 function drawTravel(dt, t) {
   const n = stages.length;
   let a = -1, tt = 0, seam = 0;
@@ -293,8 +325,12 @@ function drawTravel(dt, t) {
     cups: tt < 0.5 ? A.cups : B.cups,
     drain: lerp(A.drain, B.drain, tt)
   };
+  // maže se jen oblast, kde šálek byl, ne celá obrazovka (méně pixelů na snímek)
+  const box = [c.x - 1.9 * c.h, c.y - 1.2 * c.h, 3.8 * c.h, 2.2 * c.h];
   sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  sctx.clearRect(0, 0, vw, vh);
+  if (lastBox) sctx.clearRect(...lastBox);
+  sctx.clearRect(...box);
+  lastBox = box;
   drawCups(sctx, c, t);
 }
 
@@ -342,19 +378,20 @@ function resize() {
   vw = innerWidth; vh = scene.clientHeight || innerHeight;
   dpr = Math.min(devicePixelRatio || 1, 2);
   navH = document.querySelector('.top')?.offsetHeight || 0;
-  if (!mobile.matches) { scene.width = Math.round(vw * dpr); scene.height = Math.round(vh * dpr); }
+  if (!mobile.matches) { scene.width = Math.round(vw * dpr); scene.height = Math.round(vh * dpr); lastBox = null; }
   else { scene.width = scene.height = 1; }
 }
 
 /* ---------- plynulý scroll (jen PC, jako na More Nutrition) ---------- */
 let lenis = null;
 function setLenis() {
-  const want = !mobile.matches && !reduce.matches;
+  const want = !mobile.matches && !reduce.matches && !/[?&]nolenis/.test(location.search);
   if (want && !lenis) lenis = new Lenis({ autoRaf: false, anchors: { offset: -navH }, lerp: 0.1, wheelMultiplier: 1 });
   if (!want && lenis) { lenis.destroy(); lenis = null; }
 }
 
 let last = performance.now(), running = true;
+const PERF = /[?&]perf/.test(location.search) ? (window.__pf = []) : null;   // měření: ?perf
 function frame(now) {
   if (!running) return;
   lenis?.raf(now);
@@ -362,7 +399,9 @@ function frame(now) {
   last = now;
   mid = vh * 0.5;
   const t = reduce.matches ? 0 : now / 1000;
+  const p0 = PERF ? performance.now() : 0;
   if (!mobile.matches) drawTravel(dt, t); else drawMobile(dt, t);
+  if (PERF) PERF.push(performance.now() - p0, dt * 1000);
   first = false;
   requestAnimationFrame(frame);
 }

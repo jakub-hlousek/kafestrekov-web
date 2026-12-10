@@ -22,12 +22,12 @@ area((-3.5,-5,4),900,2.4,(1,.95,.9));area((5,-2,0),150,4,(1,.96,.92));area((1.5,
 sc.world=bpy.data.worlds.new('w');sc.world.use_nodes=True
 bg=sc.world.node_tree.nodes['Background'];bg.inputs[0].default_value=(0.62,0.5,0.4,1);bg.inputs[1].default_value=0.5
 sc.render.engine='CYCLES';sc.cycles.device='CPU';sc.cycles.samples=32;sc.cycles.use_denoising=True
-sc.render.film_transparent=True;sc.render.resolution_x=sc.render.resolution_y=192
+sc.render.film_transparent=True;sc.render.resolution_x=sc.render.resolution_y=160
 sc.view_settings.view_transform='Khronos PBR Neutral'
-N=24;os.makedirs('/tmp/seq/bean',exist_ok=True)
+N=72;os.makedirs('/tmp/seq/bean72',exist_ok=True)
 for i in range(N):
   t=2*math.pi*i/N
-  b.rotation_euler=(t,0.5*math.sin(t)+0.4,2*t)
-  sc.render.filepath=f'/tmp/seq/bean/{i:03d}.png'
+  b.rotation_euler=(t,0.5*math.sin(t)+0.4,t)
+  sc.render.filepath=f'/tmp/seq/bean72/{i:03d}.png'
   if os.path.exists(sc.render.filepath): continue
   bpy.ops.render.render(write_still=True)
