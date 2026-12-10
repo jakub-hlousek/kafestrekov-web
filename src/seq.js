@@ -11,7 +11,8 @@ const sctx = scene.getContext('2d');
 /* ---------- snímky ---------- */
 // Každá varianta: 72 snímků po 5° otočení. „drain“: 16 hladin při otočení −30°.
 import M from '../img/seq/manifest.json';   // { w, h, ax, ay, unit, frames, drain }
-const FR = M.frames, DR = M.drain;
+const N = v => M.n[v] || M.n[v.replace('_saucer', '')] || 72;   // počet snímků varianty (144 = krok 2,5°)
+const DR = M.n.drain;
 const BASE = new URL('../img/seq/', import.meta.url).href;
 const imgs = {};
 function load(v, i) {
@@ -39,9 +40,13 @@ function frameOf(v, i, n) {
 }
 // pořadí načítání: nejdřív každý šestý snímek, pak každý druhý, pak zbytek
 const order = n => { const o = []; for (const s of [6, 2, 1]) for (let i = 0; i < n; i += s) if (!o.includes(i)) o.push(i); return o; };
-async function loadAll(v, n, lim = 6) {
+const started = {};
+async function loadAll(v, n = N(v), lim = 6) {
+  if (started[v]) return started[v];
+  return (started[v] = (async () => {
   const q = order(n);
   await Promise.all(Array.from({ length: lim }, async () => { while (q.length) await load(v, q.shift()); }));
+  })());
 }
 
 /* ---------- kreslení jednoho šálku ---------- */
@@ -78,16 +83,17 @@ const SCALE = 0.78;                        // velikost vůči dřívějšímu 3D
 function drawCup(g, x, y, h, c, alpha) {
   const s = SCALE * (h / H_REF) / M.unit;  // vyrenderované px → css px
   // mezi sousedními snímky (5°) se jemně prolíná, takže otáčení nepůsobí trhaně
-  const f = ((c.rot % 360) + 360) % 360 / (360 / FR);
-  const i0 = Math.floor(f) % FR, i1 = (i0 + 1) % FR, fr = f - Math.floor(f);
+  const deg = ((c.rot % 360) + 360) % 360;
   blend(g, layers(c), alpha, v => {
     if (v === 'coffee' && c.drain > 0.002) {
       const im = frameOf('drain', Math.round(c.drain * (DR - 1)), DR);
       if (im) drawImg(g, im, x, y, s);
       return;
     }
+    const FR = N(v), f = deg / (360 / FR);
+    const i0 = Math.floor(f) % FR, i1 = (i0 + 1) % FR, fr = f - Math.floor(f);
     const a = g.globalAlpha;
-    const A = frameOf(v, fr < 0.5 ? i0 : i1, FR) || frameOf(v.replace('_saucer', ''), i0, FR);
+    const A = frameOf(v, fr < 0.5 ? i0 : i1, FR) || frameOf(v.replace('_saucer', ''), Math.round(deg / (360 / N(v.replace('_saucer', '')))) % N(v.replace('_saucer', '')), N(v.replace('_saucer', '')));
     if (!A) return;
     drawImg(g, A, x, y, s);
     // druhý snímek jen přes střed přechodu, ať nevzniká dvojité ouško
@@ -370,7 +376,7 @@ if (menuStage && menuItems.length) {
       if (en.isIntersecting) {
         menuStage.dataset.fillNow = en.target.dataset.fillItem;
         menuItems.forEach(m => m.classList.toggle('is-on', m === en.target));
-        loadAll(en.target.dataset.fillItem, FR);
+        loadAll(en.target.dataset.fillItem);
       }
     });
   }, { rootMargin: '-45% 0px -45% 0px' });
@@ -391,14 +397,24 @@ requestAnimationFrame(t => { last = t; frame(t); });
 /* Načítání: nejdřív klíčové snímky kávy (úvod čeká jen na ně), pak zbytek kávy
    a ostatní varianty v pořadí, v jakém je návštěvník na stránce potká. */
 const ready = () => { root.classList.add('cup-ready'); document.dispatchEvent(new Event('cupready')); };
-const keyFrames = order(FR).slice(0, Math.ceil(FR / 6));
+const keyFrames = order(N('coffee')).slice(0, Math.ceil(N('coffee') / 8));
 Promise.all(keyFrames.map(i => load('coffee', i))).then(ready);
 beanSheet.src = BASE + 'bean.webp';
 setTimeout(ready, 5000);
-(async () => {
-  await Promise.all(keyFrames.map(i => load('coffee', i)));
-  await loadAll('coffee', FR);
-  const closed = stages.some(s => s.dataset.fill === 'empty');
-  for (const v of [closed ? 'empty' : null, 'matcha', 'cream', 'coffee_saucer', 'cream_saucer', closed ? null : 'empty']) if (v) await loadAll(v, FR, 3);
-  await loadAll('drain', DR, 3);
-})();
+/* Ostatní náplně se stahují, až když se návštěvník blíží k jejich sekci
+   (a hned po kávě v klidové chvíli ty, které jsou nejblíž). */
+const needs = st => {
+  const d = st.dataset, out = [];
+  if (d.menu !== undefined) out.push('matcha', 'cream');
+  const f = d.fill || 'coffee';
+  out.push(+d.saucer && (f === 'coffee' || f === 'cream') ? f + '_saucer' : f);
+  if (+d.drain) out.push('drain');
+  return out;
+};
+const coffeeDone = Promise.all(keyFrames.map(i => load('coffee', i))).then(() => loadAll('coffee'));
+const near = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  near.unobserve(e.target);
+  coffeeDone.then(() => needs(e.target).forEach(v => loadAll(v, v === 'drain' ? DR : N(v), 3)));
+}), { rootMargin: '150% 0px 150% 0px' });
+stages.forEach(st => near.observe(st));
