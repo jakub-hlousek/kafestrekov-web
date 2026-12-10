@@ -388,7 +388,10 @@ function resize() {
   vw = innerWidth; vh = canvas.clientHeight || innerHeight;
   const dpr = Math.min(devicePixelRatio || 1, 1.5);
   renderer.setPixelRatio(dpr);
-  renderer.setSize(vw, vh, false);
+  if (mobile.matches) {
+    // největší plátno: šířka stage (max. celá obrazovka) + přesahy
+    renderer.setSize(Math.ceil(vw * (1 + 2 * EXT.x)), Math.ceil(Math.max(vw, vh * 0.5) * (1 + EXT.t + EXT.b)), false);
+  } else renderer.setSize(vw, vh, false);
   camera.aspect = vw / vh;
   camera.updateProjectionMatrix();
   kPx = (2 * DIST * Math.tan((FOV / 2) * D2R)) / vh;
@@ -567,6 +570,57 @@ function drawTravel(dt) {
   drawCups(c);
 }
 
+/*
+  Mobil: každý šálek má vlastní 2D plátno přímo ve své sekci, takže se posouvá
+  nativně se stránkou (žádné zpoždění za prstem jako u vrstvy přes celou obrazovku).
+  Jeden WebGL renderer kreslí šálek do rohu svého bufferu a ten se zkopíruje do plátna.
+*/
+const EXT = { t: 0.28, b: 0.06, x: 0.14 };       // přesah plátna kolem stage (pára, zrna)
+const cvs = new Map();
+function stageCanvas(st) {
+  let cv = cvs.get(st);
+  if (!cv) {
+    cv = document.createElement('canvas');
+    cv.className = 'stage-cv';
+    cv.setAttribute('aria-hidden', 'true');
+    st.prepend(cv);
+    cv.ctx = cv.getContext('2d');
+    cvs.set(st, cv);
+  }
+  return cv;
+}
+function drawMobile(dt) {
+  const VW = vw, VH = vh, K = kPx, dpr = renderer.getPixelRatio();
+  const bufH = renderer.domElement.height;
+  for (let k = 0; k < stages.length; k++) {
+    const st = stages[k];
+    const r = st.getBoundingClientRect();
+    if (r.width < 1) continue;                                   // stage je skrytá
+    const ext = { t: r.height * EXT.t, b: r.height * EXT.b, x: r.width * EXT.x };
+    const cw = Math.round(r.width + 2 * ext.x), ch = Math.round(r.height + ext.t + ext.b);
+    if (r.bottom + ext.b < 0 || r.top - ext.t > VH) continue;     // mimo obrazovku
+    const cv = stageCanvas(st);
+    const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+    mid = VH * 0.5;
+    const c = poseFor(k, sections[k].getBoundingClientRect(), r, dt);
+    // souřadnice uvnitř plátna
+    c.x = ext.x + r.width / 2;
+    c.y = ext.t + r.height / 2;
+    vw = cw; vh = ch; kPx = (2 * DIST * Math.tan((FOV / 2) * D2R)) / ch;
+    camera.aspect = cw / ch; camera.updateProjectionMatrix();
+    renderer.setViewport(0, 0, cw, ch);
+    renderer.setScissor(0, 0, cw, ch);
+    renderer.setScissorTest(true);
+    renderer.clear();
+    drawCups(c);
+    cv.ctx.clearRect(0, 0, pw, ph);
+    cv.ctx.drawImage(renderer.domElement, 0, bufH - ph, pw, ph, 0, 0, pw, ph);
+    vw = VW; vh = VH; kPx = K;
+  }
+  camera.aspect = vw / vh; camera.updateProjectionMatrix();
+}
+
 function draw(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -576,19 +630,7 @@ function draw(now) {
   if (!reduce.matches) steam.children.forEach(m => { m.material.uniforms.uTime.value = now / 1000 + m.userData.offset; });
   steam.quaternion.copy(camera.quaternion);
   if (!mobile.matches) { drawTravel(dt); first = false; return; }
-  for (let k = 0; k < stages.length; k++) {
-    const sec = sections[k].getBoundingClientRect();
-    // u sekcí s dřevěným pásem začíná ořez až pod lamelami
-    const inset = sections[k].classList.contains('slats') ? 43 : 0;
-    const top = Math.max(0, sec.top + inset), bottom = Math.min(vh, sec.bottom);
-    if (bottom - top < 1) continue;   // sekce není vidět
-    const stRect = stages[k].getBoundingClientRect();
-    if (stRect.width < 1) continue;            // stage je skrytá
-    const c = poseFor(k, sec, stRect, dt);
-    renderer.setScissor(0, vh - bottom, vw, bottom - top);
-    renderer.setScissorTest(true);
-    drawCups(c);
-  }
+  drawMobile(dt);
   first = false;
 }
 
@@ -615,6 +657,7 @@ if (menuStage && menuItems.length) {
 }
 
 addEventListener('resize', resize, { passive: true });
+mobile.addEventListener('change', resize);
 
 document.addEventListener('visibilitychange', () => {
   running = !document.hidden;
