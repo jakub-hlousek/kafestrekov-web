@@ -624,6 +624,6 @@ resize();
 renderer.compile(scene, camera);
 requestAnimationFrame(t => { last = t; frame(t); });
 // canvas se ukáže až s detailním modelem, aby šálek „neproblikl“ z jednoduššího tvaru
-const ready = () => document.documentElement.classList.add('cup-ready');
+const ready = () => { document.documentElement.classList.add('cup-ready'); document.dispatchEvent(new Event('cupready')); };
 cupLoaded.then(ready);
 setTimeout(ready, 4000);

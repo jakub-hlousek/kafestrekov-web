@@ -247,9 +247,42 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
   html{scroll-behavior:auto}
   *,*::before,*::after{transition-duration:0s!important;animation:none!important}
 }
+
+/* Úvodní animace: šálek se plní podle skutečného načtení, pak logo odletí do hlavičky */
+#intro{display:none}
+.js-intro #intro{display:grid;place-items:center;position:fixed;inset:0;z-index:50;background:var(--c-espresso);color:var(--c-caramel);clip-path:inset(0 0 0 0);transition:clip-path .85s cubic-bezier(.7,0,.2,1)}
+.js-intro #intro::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:url(img/lamely.webp) repeat-x center/auto 100%}
+#intro.is-out{clip-path:inset(0 0 100% 0)}
+.intro-in{display:grid;justify-items:center;gap:22px}
+.intro-logo{width:132px;height:132px;border-radius:50%;box-shadow:0 10px 30px rgba(0,0,0,.45);transition:transform .85s cubic-bezier(.7,0,.2,1);transform-origin:center}
+.intro-cup{width:84px;height:70px;overflow:visible}
+.intro-cup .fill{transform:scaleY(var(--p,0));transform-origin:50% 94%;transform-box:view-box}
+.intro-cup .steam path{stroke-dasharray:40;stroke-dashoffset:40;transition:stroke-dashoffset .6s ease-out}
+#intro.is-done .intro-cup .steam path{stroke-dashoffset:0}
+#intro.is-done .intro-cup .steam path:nth-child(2){transition-delay:.12s}
+#intro.is-done .intro-cup .steam path:nth-child(3){transition-delay:.24s}
+.intro-skip{position:absolute;bottom:64px;left:50%;transform:translateX(-50%);background:none;border:0;color:var(--c-latte);font:600 .9375rem/1 var(--f-text);opacity:.75;cursor:pointer;padding:10px 14px;text-decoration:underline;text-underline-offset:3px}
+.js-intro .top .brand img{visibility:hidden}
 </style>
+<script>
+// Intro jen s JavaScriptem a bez omezení pohybu; bez nich se stránka ukáže hned.
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('js-intro');
+</script>
 </head>
 <body>
+<div id="intro" aria-hidden="true">
+  <div class="intro-in">
+    <img class="intro-logo" src="img/logo-drevo-220.webp" width="132" height="132" alt="">
+    <svg class="intro-cup" viewBox="0 0 120 100" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <clipPath id="intro-clip"><path d="M22 24h76l-9 64q-1.5 6-8 6H39q-6.5 0-8-6z"/></clipPath>
+      <rect class="fill" x="0" y="22" width="120" height="72" fill="currentColor" stroke="none" clip-path="url(#intro-clip)"/>
+      <path d="M22 24h76l-9 64q-1.5 6-8 6H39q-6.5 0-8-6z"/>
+      <circle cx="104" cy="50" r="11"/>
+      <g class="steam" stroke-width="4"><path d="M46 16c-6-6 6-8 0-15"/><path d="M60 16c-6-6 6-8 0-15"/><path d="M74 16c-6-6 6-8 0-15"/></g>
+    </svg>
+  </div>
+  <button class="intro-skip" type="button" tabindex="-1">Přeskočit</button>
+</div>
 <a class="skip" href="#obsah">Přeskočit na obsah</a>
 <canvas id="scene" aria-hidden="true"></canvas>
 
@@ -545,6 +578,40 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
   });
 })();
 </script>
+<script>
+// Úvod: šálek se plní podle skutečného načtení (písma, fotka, 3D šálek), pak se opona zvedne.
+(function(){
+  var html=document.documentElement; if(!html.classList.contains('js-intro')) return;
+  var el=document.getElementById('intro'), logo=el.querySelector('.intro-logo');
+  var got={fonts:0,photo:0,cup:0}, p=0, done=false, out=false, t0=performance.now();
+  var MIN=1100, MAX=3500;   // intro nikdy nebliká a nikdy nedrží déle než 3,5 s
+  function target(){ return (got.fonts+got.photo+got.cup*2)/4; }
+  document.fonts.ready.then(function(){ got.fonts=1; });
+  var img=new Image(); img.src=matchMedia('(min-width:800px)').matches?'img/interier-1232.webp':'img/interier-800.webp';
+  (img.decode?img.decode():Promise.resolve()).then(function(){ got.photo=1; },function(){ got.photo=1; });
+  window.introCup=function(){ got.cup=1; };                 // volá 3D, nebo zařízení bez 3D
+  document.addEventListener('cupready',window.introCup);
+  function finish(){
+    if(out) return; out=true; el.classList.add('is-done');
+    var to=document.querySelector('.top .brand img').getBoundingClientRect(), from=logo.getBoundingClientRect();
+    var k=to.width/from.width, dx=(to.left+to.width/2)-(from.left+from.width/2), dy=(to.top+to.height/2)-(from.top+from.height/2);
+    setTimeout(function(){
+      logo.style.transform='translate('+dx+'px,'+dy+'px) scale('+k+')';
+      el.classList.add('is-out');
+      setTimeout(function(){ html.classList.remove('js-intro'); el.remove(); }, 900);
+    }, 380);
+  }
+  el.querySelector('.intro-skip').addEventListener('click',finish);
+  addEventListener('keydown',finish,{once:true});
+  (function tick(now){
+    var tg=target(); p+=(tg-p)*0.12; if(tg===1 && p>0.985) p=1;
+    el.style.setProperty('--p',p.toFixed(3));
+    var age=now-t0;
+    if(!out && ((p===1 && age>MIN) || age>MAX)) finish();
+    if(!out) requestAnimationFrame(tick);
+  })(t0);
+})();
+</script>
 <script type="module">
 // 3D se začne načítat hned po načtení stránky (v klidové chvíli prohlížeče) nebo při první interakci,
 // podle toho, co přijde dřív. Do té doby je v úvodu vidět statický náhled šálku.
@@ -556,12 +623,14 @@ if(gl){
   const sw=/swiftshader|llvmpipe|software|basic render/i.test(dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):'');
   const evs=['pointermove','pointerdown','touchstart','wheel','scroll','keydown'];
   let started=false;
-  const go=()=>{if(started)return;started=true;evs.forEach(e=>removeEventListener(e,go));import('./js/cup.js').catch(()=>document.documentElement.classList.add('no-webgl'))};
+  const go=()=>{if(started)return;started=true;evs.forEach(e=>removeEventListener(e,go));import('./js/cup.js').catch(()=>{document.documentElement.classList.add('no-webgl');window.introCup&&window.introCup();})};
   evs.forEach(e=>addEventListener(e,go,{passive:true,once:true}));
   const idle=window.requestIdleCallback||(f=>setTimeout(f,300));
   const soon=()=>idle(go,{timeout:1200});
-  if(!sw){ if(document.readyState==='complete') soon(); else addEventListener('load',soon,{once:true}); }
-}else document.documentElement.classList.add('no-webgl');
+  if(sw){ window.introCup&&window.introCup(); }
+  else if(document.documentElement.classList.contains('js-intro')) go();   // během intra hned
+  else { if(document.readyState==='complete') soon(); else addEventListener('load',soon,{once:true}); }
+}else{ document.documentElement.classList.add('no-webgl'); window.introCup&&window.introCup(); }
 </script>
 </body>
 </html>
