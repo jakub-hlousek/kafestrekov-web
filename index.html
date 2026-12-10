@@ -91,7 +91,10 @@ p{margin:0}
 .skip:focus{top:var(--s-3)}
 
 /* 3D scéna: nad pozadím sekcí, pod textem */
-#scene{position:fixed;left:0;top:0;width:100%;height:100vh;height:100lvh;z-index:1;pointer-events:none}
+#scene{position:fixed;left:0;top:0;width:100%;height:100vh;height:100lvh;z-index:1;pointer-events:none;opacity:0}
+.cup-ready #scene{opacity:1}
+.hero-stage{background:url(img/salek-nahled.webp) center/150% auto no-repeat;z-index:1}
+.cup-ready .hero-stage,.no-webgl .hero-stage{background-image:none}
 .wrap{width:100%;max-width:var(--max);margin-inline:auto;padding-inline:var(--gutter)}
 .txt{position:relative;z-index:2}
 
@@ -534,12 +537,21 @@ input:focus-visible,select:focus-visible{outline:3px solid var(--c-oak);outline-
 })();
 </script>
 <script type="module">
-// 3D se načte při první interakci. Do té doby je vidět fotka a text, první načtení je rychlé.
+// 3D se začne načítat hned po načtení stránky (v klidové chvíli prohlížeče) nebo při první interakci,
+// podle toho, co přijde dřív. Do té doby je v úvodu vidět statický náhled šálku.
 const c=document.createElement('canvas');
-if(c.getContext('webgl2')||c.getContext('webgl')){
+const gl=c.getContext('webgl2')||c.getContext('webgl');
+if(gl){
+  // Bez grafické karty (softwarové vykreslování) se 3D nespouští samo: zůstane náhled a načte se až po interakci.
+  const dbg=gl.getExtension('WEBGL_debug_renderer_info');
+  const sw=/swiftshader|llvmpipe|software|basic render/i.test(dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):'');
   const evs=['pointermove','pointerdown','touchstart','wheel','scroll','keydown'];
-  const go=()=>{evs.forEach(e=>removeEventListener(e,go));import('./js/cup.js').catch(()=>document.documentElement.classList.add('no-webgl'))};
+  let started=false;
+  const go=()=>{if(started)return;started=true;evs.forEach(e=>removeEventListener(e,go));import('./js/cup.js').catch(()=>document.documentElement.classList.add('no-webgl'))};
   evs.forEach(e=>addEventListener(e,go,{passive:true,once:true}));
+  const idle=window.requestIdleCallback||(f=>setTimeout(f,300));
+  const soon=()=>idle(go,{timeout:1200});
+  if(!sw){ if(document.readyState==='complete') soon(); else addEventListener('load',soon,{once:true}); }
 }else document.documentElement.classList.add('no-webgl');
 </script>
 </body>

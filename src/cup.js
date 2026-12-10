@@ -287,7 +287,7 @@ function beanGeo() {
   return g;
 }
 const BEANS = 16;
-const beans = new InstancedMesh(beanGeo(), new MeshPhysicalMaterial({ color: 0x2a1509, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.45 }), BEANS);
+const beans = new InstancedMesh(beanGeo(), new MeshStandardMaterial({ color: 0x2a1509, roughness: 0.42 }), BEANS);
 const beanData = [];
 {
   let seed = 11;
@@ -333,16 +333,19 @@ function loadModel(file, done) {
 /* Podrobné modely z Blenderu (blender/*.py): porcelán se zapečeným stíněním,
    šlehačka ze zdobicí špičky se skořicí a kávové zrno. Do načtení se ukazují
    jednodušší tvary výše, pak se jen vymění geometrie. */
-const glaze = { color: 0xf6f3ee, roughness: 0.38, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.35, vertexColors: true };
+const glaze = { color: 0xf6f3ee, roughness: 0.3, metalness: 0, vertexColors: true };   // bez clearcoatu: o polovinu levnější na GPU
+let cupDone;
+const cupLoaded = new Promise(r => (cupDone = r));
 loadModel('cup-model.js', m => {
+  requestAnimationFrame(() => requestAnimationFrame(cupDone));
   if (!m.Cup || !m.Saucer) return;
   outer.geometry.dispose(); inner.geometry.dispose(); handle.geometry.dispose(); saucer.geometry.dispose();
   outer.geometry = floatGeo(m.Cup);
-  outer.material = new MeshPhysicalMaterial(glaze);
+  outer.material = new MeshStandardMaterial(glaze);
   inner.visible = false;
   handle.visible = false;
   saucer.geometry = floatGeo(m.Saucer);
-  saucer.material = new MeshPhysicalMaterial({ ...glaze, transparent: true });
+  saucer.material = new MeshStandardMaterial({ ...glaze, transparent: true });
 });
 loadModel('parts-model.js', m => {
   if (m.Cream) {
@@ -382,7 +385,7 @@ let vw = 0, vh = 0, kPx = 0;
 function resize() {
   // výška podle největšího viewportu: na mobilu se při schovávání adresního řádku nic nepřepočítává
   vw = innerWidth; vh = canvas.clientHeight || innerHeight;
-  const dpr = Math.min(devicePixelRatio || 1, vw < 768 ? 1.5 : 1.75);
+  const dpr = Math.min(devicePixelRatio || 1, 1.5);
   renderer.setPixelRatio(dpr);
   renderer.setSize(vw, vh, false);
   camera.aspect = vw / vh;
@@ -416,7 +419,7 @@ function poseFor(k, secRect, stageRect, dt) {
   const prog = clamp01((mid - secRect.top) / Math.max(1, secRect.height));
   const rotT = p.rot + (reduce.matches ? 0 : p.spin * prog + scrollY * 0.06);
   const st = state[k];
-  const kk = first || reduce.matches ? 1 : 1 - Math.exp(-dt * 10);
+  const kk = first || reduce.matches ? 1 : 1 - Math.exp(-dt * 14);
   st.rot = st.rot === null ? rotT : lerp(st.rot, rotT, kk);
   // PC: šálek drží střed plochy pod hlavičkou (úvod a patička jedou s obsahem)
   const navH = document.querySelector('.top')?.offsetHeight || 0;
@@ -505,7 +508,7 @@ function drawTravel(dt) {
     theme: t < 0.5 ? A.theme : B.theme
   };
   // jemné dojíždění, ať šálek působí, že opravdu jede
-  const k = first || reduce.matches || glide.x === null ? 1 : 1 - Math.exp(-dt * 8);
+  const k = 1;   // přesně se scrollem, žádné dojíždění (působilo jako lag)
   glide.x = glide.x === null ? c.x : lerp(glide.x, c.x, k);
   glide.y = glide.y === null ? c.y : lerp(glide.y, c.y, k);
   glide.h = glide.h === null ? c.h : lerp(glide.h, c.h, k);
@@ -569,8 +572,8 @@ document.addEventListener('visibilitychange', () => {
 });
 resize();
 renderer.compile(scene, camera);
-requestAnimationFrame(t => {
-  last = t;
-  frame(t);
-  document.documentElement.classList.add('cup-ready');
-});
+requestAnimationFrame(t => { last = t; frame(t); });
+// canvas se ukáže až s detailním modelem, aby šálek „neproblikl“ z jednoduššího tvaru
+const ready = () => document.documentElement.classList.add('cup-ready');
+cupLoaded.then(ready);
+setTimeout(ready, 4000);

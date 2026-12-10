@@ -16,12 +16,12 @@ for i in range(0,7):
 P.append((R_BOT-0.10,0.0,0))
 for i in range(1,9):
     a=i/8*math.pi/2; P.append((R_BOT-0.10+0.10*math.sin(a)*0.98, 0.09-0.09*math.cos(a),0))
-N=80
+N=64
 for i in range(1,N+1):
     y=0.09+(H_CUP-0.09)*i/N; P.append((outerR(y),y,1 if 0.12<y<H_CUP-0.05 else 0))
 for i in range(1,13):
     a=i/12*math.pi; P.append((outerR(H_CUP)-WALL/2+math.cos(a)*WALL/2, H_CUP+math.sin(a)*WALL*0.55,0))
-M=30
+M=24
 for i in range(1,M+1):
     y=H_CUP-(H_CUP-0.30)*i/M; P.append((outerR(y)-WALL,y,0))
 for i in range(1,13):
@@ -52,7 +52,7 @@ def leaf_h(s,y):
         tt=k/39; sx=0.05-0.09*tt+0.04*tt*tt; sy=0.15+1.0*tt
     return h
 # ---------- mesh ----------
-SEG=288
+SEG=224
 verts=[];faces=[];wallv=[]
 prof=np.array([(p[0],p[1]) for p in P]); flags=[p[2] for p in P]
 # normály profilu
@@ -115,7 +115,7 @@ def catmull(pts,n=8):
             out.append(tuple(0.5*((2*p1[c])+(-p0[c]+p2[c])*t+(2*p0[c]-5*p1[c]+4*p2[c]-p3[c])*t2+(-p0[c]+3*p1[c]-3*p2[c]+p3[c])*t3) for c in (0,1)))
     out.append(pts[-1]);return out
 SPs=catmull(SP,4)
-SEG2=128;v2=[];f2=[]
+SEG2=96;v2=[];f2=[]
 for i,(r,y) in enumerate(SPs):
     for j in range(SEG2):
         phi=2*math.pi*j/SEG2;v2.append((r*math.sin(phi),-r*math.cos(phi),y))
