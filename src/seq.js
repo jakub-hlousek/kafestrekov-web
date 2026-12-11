@@ -154,7 +154,7 @@ const BEANS = [];
   let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 14; i++) {
-    BEANS.push({ a: (i / 14) * Math.PI * 2 + rnd() * 0.3, r: 1.75 + rnd() * 1.2, y: -0.35 + rnd() * 1.9, s: 0.42 + rnd() * 0.2, rx: rnd() * 24, sp: 0.4 + rnd() * 0.8, ph: rnd() * 6 });
+    BEANS.push({ a: (i / 14) * Math.PI * 2 + rnd() * 0.3, r: 1.75 + rnd() * 1.2, y: -0.35 + rnd() * 1.9, s: 0.42 + rnd() * 0.2, rx: rnd() * 24, sp: 0.4 + rnd() * 0.8, ph: rnd() * 6, pose: [46, 10, 48, 58, 50, 12, 44, 62][i % 8], r0: rnd() * 6.28, dir: i % 2 ? 1 : -1 });
   }
 }
 function drawBeans(g, c, t, back) {
@@ -169,16 +169,13 @@ function drawBeans(g, c, t, back) {
     const x = c.x + Math.cos(a) * b.r * unit * narrow;
     const y = c.y - (b.y + Math.sin(t * 0.6 + b.ph) * 0.06) * unit + z * b.r * 0.6 * unit * 0.42;
     const size = b.s * unit * k * c.beans;
-    // 72 natočení po 5°, mezi sousedními se plynule prolíná
-    const ff = b.rx * 3 + t * 5 * b.sp + c.rot * 0.6;
-    const f0 = Math.floor(ff), fr = ff - f0, i0 = ((f0 % 72) + 72) % 72, i1 = (i0 + 1) % 72;
-    const al = Math.min(1, c.beans * 1.4) * (back ? 0.9 : 1);
-    g.globalAlpha = al;
-    g.drawImage(beanBmp || beanSheet, (i0 % 12) * 160, Math.floor(i0 / 12) * 160, 160, 160, x - size / 2, y - size / 2, size, size);
-    if (fr > 0.04) {
-      g.globalAlpha = al * fr;
-      g.drawImage(beanBmp || beanSheet, (i1 % 12) * 160, Math.floor(i1 / 12) * 160, 160, 160, x - size / 2, y - size / 2, size, size);
-    }
+    // pevná póza z Blenderu, otáčí se jen v rovině obrazovky (žádné přepínání snímků, vždy plynulé)
+    const pi = b.pose;
+    const ang = b.r0 + (t * 0.5 * b.sp + c.rot * Math.PI / 180 * 0.8) * b.dir;
+    g.globalAlpha = Math.min(1, c.beans * 1.4) * (back ? 0.9 : 1);
+    g.translate(x, y); g.rotate(ang);
+    g.drawImage(beanBmp || beanSheet, (pi % 12) * 160, Math.floor(pi / 12) * 160, 160, 160, -size / 2, -size / 2, size, size);
+    g.rotate(-ang); g.translate(-x, -y);
   }
   g.globalAlpha = 1;
 }
