@@ -119,7 +119,9 @@ function drawCup(g, x, y, h, c, alpha) {
       continue;
     }
     const base = v.replace('_saucer', ''), FR = imgs[v] ? N(v) : N(base), set = imgs[v] ? v : base;
-    const f = deg / (360 / FR), i0 = Math.floor(f) % FR, i1 = (i0 + 1) % FR, fr = f - Math.floor(f);
+    const f = deg / (360 / FR), i0 = Math.floor(f) % FR, i1 = (i0 + 1) % FR, fr0 = f - Math.floor(f);
+    // v klidu dojede na jeden čistý snímek, prolínání jen za pohybu
+    const fr = fr0 + (Math.round(fr0) - fr0) * settle;
     const A = imgs[set]?.[i0], B = imgs[set]?.[i1];
     if (A?.ok && B?.ok) { parts.push([pic(A), wv * (1 - fr)], [pic(B), wv * fr]); }
     else { const im = frameOf(set, Math.round(f) % FR, FR); if (im) parts.push([im, wv]); }
@@ -287,10 +289,11 @@ function poseFor(k, secRect, stageRect, dt) {
   const desktop = !mobile.matches;
   const x = stageRect.left + stageRect.width / 2;
   const yT = stageRect.top + stageRect.height / 2;
-  const h = size(stageRect, p);
+  // mobil: nižší stage (5:4) u připnutých sekcí, šálek stejně velký
+  const h = size(stageRect, p) * (!desktop && stages[k].closest('.pin') ? 1.25 : 1);
   const prog = clamp01((mid - secRect.top) / Math.max(1, secRect.height));
   // patička: šálek stojí (snímky dopíjení jsou při −30°)
-  const rotT = p.drain ? p.rot : p.rot + (reduce.matches ? 0 : p.spin * prog + scrollY * 0.06);
+  const rotT = p.drain ? p.rot : p.rot + (reduce.matches ? 0 : p.spin * 0.6 * prog + scrollY * 0.04);
   const st = state[k];
   const kk = first || reduce.matches ? 1 : 1 - Math.exp(-dt * 14);
   st.rot = st.rot === null ? rotT : lerp(st.rot, rotT, kk);
@@ -405,6 +408,7 @@ function setLenis() {
 }
 
 let last = performance.now(), running = true;
+let settle = 0, prevY = -1, moveT = 0;
 const PERF = /[?&]perf/.test(location.search) ? (window.__pf = []) : null;   // měření: ?perf
 function frame(now) {
   if (!running) return;
@@ -413,6 +417,9 @@ function frame(now) {
   last = now;
   mid = vh * 0.5;
   const t = reduce.matches ? 0 : now / 1000;
+  if (scrollY !== prevY) { prevY = scrollY; moveT = now; settle *= Math.exp(-dt * 20); }
+  else if (now - moveT > 160) settle += (1 - settle) * (1 - Math.exp(-dt * 10));
+  if (settle > 0.995) settle = 1;
   const p0 = PERF ? performance.now() : 0;
   if (!mobile.matches) drawTravel(dt, t); else drawMobile(dt, t);
   if (PERF) PERF.push(performance.now() - p0, dt * 1000);

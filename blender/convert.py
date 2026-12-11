@@ -9,7 +9,10 @@ yy,xx=np.mgrid[0:640,0:640]
 d=np.sqrt(((xx-320)/318.)**2+((yy-345)/292.)**2)
 mask=np.clip((1-d)/0.16,0,1);mask=mask*mask*(3-2*mask)
 def save(src,out):
-  a=np.array(Image.open(src)).astype(np.float32)
+  im=Image.open(src).convert('RGBA')
+  d,f=os.path.split(src);liq=os.path.join(os.path.dirname(d),'L_'+os.path.basename(d),f)
+  if os.path.exists(liq): im.alpha_composite(Image.open(liq).convert('RGBA'))   # nová hladina přes původní snímek
+  a=np.array(im).astype(np.float32)
   al=a[...,3];soft=al<250
   al[soft]=np.floor(np.clip(al[soft]-12,0,None)*1.05*mask[soft]/4)*4;a[...,3]=al
   Image.fromarray(a.astype(np.uint8)).crop((X0,Y0,X1,Y1)).save(out,'WEBP',quality=72,method=5,alpha_quality=100)
@@ -17,7 +20,8 @@ mf=f'{DST}/manifest.json'
 M=json.load(open(mf)) if os.path.exists(mf) else {}
 n=M.get('n',{})
 full=lambda d:os.path.isdir(d) and len(os.listdir(d))>=36
-only=sys.argv[1:] or V+['drain']
+force='-f' in sys.argv
+only=[a for a in sys.argv[1:] if a!='-f'] or V+['drain']
 for v in only:
   if v=='drain':
     sets=[('drain',1,0)];cnt=16
@@ -25,7 +29,7 @@ for v in only:
     sets=[(v,4,0),('q2_'+v,4,1),('h_'+v,4,2),('q7_'+v,4,3)];cnt=144
   else:
     sets=[(v,2,0),('h_'+v,2,1)];cnt=72
-  if n.get(v)==cnt and os.path.isdir(f'{DST}/{v}') and len(os.listdir(f'{DST}/{v}'))==cnt: print(v,'ok',cnt);continue
+  if not force and n.get(v)==cnt and os.path.isdir(f'{DST}/{v}') and len(os.listdir(f'{DST}/{v}'))==cnt: print(v,'ok',cnt);continue
   os.makedirs(f'{DST}/{v}',exist_ok=True)
   for f in os.listdir(f'{DST}/{v}'): os.remove(f'{DST}/{v}/{f}')
   for s,k,o in sets:

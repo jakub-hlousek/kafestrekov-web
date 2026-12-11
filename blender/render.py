@@ -68,6 +68,13 @@ area((5,-2,2.5),220,4,(1.0,0.96,0.92))
 area((1.5,5,4),120,2,(1.0,0.92,0.82))
 sc.world=bpy.data.worlds.new('w');sc.world.use_nodes=True
 bg=sc.world.node_tree.nodes['Background'];bg.inputs[0].default_value=(0.62,0.5,0.4,1);bg.inputs[1].default_value=0.45
+# --- jen hladina (LIQ=1): šálek a podšálek jako holdout, bez stínového podkladu ---
+if os.environ.get('LIQ'):
+    ho=bpy.data.materials.new('hold');ho.use_nodes=True;nt=ho.node_tree
+    for n in list(nt.nodes):nt.nodes.remove(n)
+    h=nt.nodes.new('ShaderNodeHoldout');o=nt.nodes.new('ShaderNodeOutputMaterial');nt.links.new(h.outputs[0],o.inputs[0])
+    for ob in (cup,sau):ob.data.materials.clear();ob.data.materials.append(ho)
+    pl.hide_render=True
 # --- render ---
 sc.render.engine='CYCLES';sc.cycles.device='CPU';sc.cycles.samples=SAMPLES;sc.cycles.use_denoising=True
 sc.cycles.max_bounces=4;sc.render.film_transparent=True
