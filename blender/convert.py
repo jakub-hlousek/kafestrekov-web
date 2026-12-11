@@ -23,7 +23,9 @@ full=lambda d:os.path.isdir(d) and len(os.listdir(d))>=36
 force='-f' in sys.argv
 only=[a for a in sys.argv[1:] if a!='-f'] or V+['drain']
 for v in only:
-  if v=='drain':
+  if v.startswith('a_'):
+    cnt=len([f for f in os.listdir(f'{SRC}/{v}') if f.endswith('.png')]);sets=[(v,1,0)]
+  elif v=='drain':
     sets=[('drain',1,0)];cnt=16
   elif full(f'{SRC}/q2_{v}') and full(f'{SRC}/q7_{v}'):
     sets=[(v,4,0),('q2_'+v,4,1),('h_'+v,4,2),('q7_'+v,4,3)];cnt=144
@@ -33,9 +35,9 @@ for v in only:
   os.makedirs(f'{DST}/{v}',exist_ok=True)
   for f in os.listdir(f'{DST}/{v}'): os.remove(f'{DST}/{v}/{f}')
   for s,k,o in sets:
-    for i in range(cnt//k if v!='drain' else 16):
+    for i in range(cnt if v.startswith('a_') else (cnt//k if v!='drain' else 16)):
       save(f'{SRC}/{s}/{i:03d}.png',f'{DST}/{v}/{k*i+o:03d}.webp')
   n[v]=cnt;print(v,cnt)
-M={'w':X1-X0,'h':Y1-Y0,'ax':round(320-X0,1),'ay':round(322.3-Y0,1),'unit':169.7,'n':n}
+M={'arc':{'a0':-60,'step':0.5},'w':X1-X0,'h':Y1-Y0,'ax':round(320-X0,1),'ay':round(322.3-Y0,1),'unit':169.7,'n':n}
 json.dump(M,open(mf,'w'))
 print(M)

@@ -90,7 +90,7 @@ for i in range(FRAMES):
         lr=outerR(ly)-WALL-0.006 if ly>=0.3 else 0.64+(outerR(0.3)-WALL-0.006-0.64)*((ly-0.19)/0.11)
         liq.location.z=ly;liq.scale=(lr,lr,1)
     else:
-        pivot.rotation_euler=(0,0,2*math.pi*i/FRAMES+math.radians(float(os.environ.get('ROT_OFF','0'))))
+        pivot.rotation_euler=(0,0,math.radians(float(os.environ['ANG0'])+i*float(os.environ['STEP']))) if os.environ.get('ANG0') else (0,0,2*math.pi*i/FRAMES+math.radians(float(os.environ.get('ROT_OFF','0'))))
     sc.render.filepath=f'{OUT}/{i:03d}.png'
     if os.path.exists(sc.render.filepath): continue
     bpy.ops.render.render(write_still=True)

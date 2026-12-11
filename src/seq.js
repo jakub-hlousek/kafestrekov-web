@@ -12,6 +12,10 @@ const sctx = scene.getContext('2d');
 // Každá varianta: 72 snímků po 5° otočení. „drain“: 16 hladin při otočení −30°.
 import M from '../img/seq/manifest.json';   // { w, h, ax, ay, unit, frames, drain }
 const N = v => M.n[v] || M.n[v.replace('_saucer', '')] || 72;   // počet snímků varianty (144 = krok 2,5°)
+/* Hustá sekvence pro omezený úhel (jako More Nutrition): a_<varianta> má snímky od A0 po krocích ASTEP. */
+const ARC = M.arc || null;                 // { a0: -60, step: 0.5 }
+const hasArc = v => !!(ARC && M.n['a_' + v]);
+const main = v => (hasArc(v) ? 'a_' + v : v);  // sada, která se načítá jako první
 const DR = M.n.drain;
 const BASE = new URL('../img/seq/', import.meta.url).href;
 const imgs = {};
@@ -43,7 +47,7 @@ function warm(v, i, n) {
     const sl = set[j];
     if (sl && sl.bmp) {
       const dd = Math.min(Math.abs(j - i), n - Math.abs(j - i));
-      if (dd > KEEP) { sl.bmp.close?.(); sl.bmp = null; sl.req = null; }
+      if (dd > KEEP) { sl.bmp = null; sl.req = null; }   // uvolní GC (close() by rozbil právě kreslený snímek)
     }
   }
 }
@@ -109,6 +113,7 @@ function drawCup(g, x, y, h, c, alpha) {
   const s = SCALE * (h / H_REF) / M.unit;  // vyrenderované px → css px
   if (!off) { off = document.createElement('canvas'); off.width = M.w; off.height = M.h; octx = off.getContext('2d'); }
   const deg = ((c.rot % 360) + 360) % 360;
+  const sdeg = deg > 180 ? deg - 360 : deg;   // −180…180 pro omezený úhel
   const parts = [];                        // [obrázek, váha]
   const L = layers(c), sum = L.reduce((t, [, w]) => t + w, 0) || 1;
   for (const [v, wv0] of L) {
@@ -118,12 +123,23 @@ function drawCup(g, x, y, h, c, alpha) {
       if (im) parts.push([im, wv]);
       continue;
     }
-    const base = v.replace('_saucer', ''), FR = imgs[v] ? N(v) : N(base), set = imgs[v] ? v : base;
+    const base = v.replace('_saucer', '');
+    const av = hasArc(v) ? 'a_' + v : hasArc(base) && !imgs[v] ? 'a_' + base : null;
+    if (av && imgs[av]) {
+      // omezený úhel, krok 0,5°: plynulé bez viditelných snímků
+      const n = N(av), f = Math.min(n - 1, Math.max(0, (sdeg - ARC.a0) / ARC.step));
+      const i0 = Math.min(n - 2, Math.floor(f)), fr0 = f - i0, fr = fr0 + (Math.round(fr0) - fr0) * settle;
+      const A = imgs[av][i0], B = imgs[av][i0 + 1];
+      if (A?.ok && B?.ok) parts.push([pic(A), wv * (1 - fr)], [pic(B), wv * fr]);
+      else { const im = frameOf(av, Math.round(f), n); if (im) parts.push([im, wv]); }
+      warm(av, i0, n);
+      continue;
+    }
+    const FR = imgs[v] ? N(v) : N(base), set = imgs[v] ? v : base;
     const f = deg / (360 / FR), i0 = Math.floor(f) % FR, i1 = (i0 + 1) % FR, fr0 = f - Math.floor(f);
-    // v klidu dojede na jeden čistý snímek, prolínání jen za pohybu
-    const fr = fr0 + (Math.round(fr0) - fr0) * settle;
+    const fr = fr0 + (Math.round(fr0) - fr0) * settle;   // v klidu jeden čistý snímek
     const A = imgs[set]?.[i0], B = imgs[set]?.[i1];
-    if (A?.ok && B?.ok) { parts.push([pic(A), wv * (1 - fr)], [pic(B), wv * fr]); }
+    if (A?.ok && B?.ok) parts.push([pic(A), wv * (1 - fr)], [pic(B), wv * fr]);
     else { const im = frameOf(set, Math.round(f) % FR, FR); if (im) parts.push([im, wv]); }
     warm(set, i0, FR);
   }
@@ -290,7 +306,7 @@ function poseFor(k, secRect, stageRect, dt) {
   const h = size(stageRect, p) * (!desktop && stages[k].closest('.pin') ? 1.25 : 1);
   const prog = clamp01((mid - secRect.top) / Math.max(1, secRect.height));
   // patička: šálek stojí (snímky dopíjení jsou při −30°)
-  const rotT = p.drain ? p.rot : p.rot + (reduce.matches ? 0 : p.spin * 0.6 * prog + scrollY * 0.04);
+  const rotT = p.drain ? p.rot : p.rot + (reduce.matches ? 0 : (prog - 0.5) * (ARC ? 36 : p.spin * 0.6) + (ARC ? 0 : scrollY * 0.04));
   const st = state[k];
   const kk = first || reduce.matches ? 1 : 1 - Math.exp(-dt * 14);
   st.rot = st.rot === null ? rotT : lerp(st.rot, rotT, kk);
@@ -330,7 +346,7 @@ function drawTravel(dt, t) {
     x: lerp(A.x, B.x, tt),
     y: lerp(lerp(A.y, B.y, tt), seam + 0.12 * lerp(A.h, B.h, tt), arc * 0.9),
     h: lerp(A.h, B.h, tt) * (1 - 0.48 * arc),
-    rot: lerp(A.rot, B.rot, tt) + arc * 40,
+    rot: lerp(A.rot, B.rot, tt) + arc * (ARC ? 12 : 40),
     saucer: lerp(A.saucer, B.saucer, tt),
     beans: lerp(A.beans, B.beans, tt),
     steam: lerp(A.steam, B.steam, tt) * (1 - arc),
@@ -433,7 +449,7 @@ if (menuStage && menuItems.length) {
       if (en.isIntersecting) {
         menuStage.dataset.fillNow = en.target.dataset.fillItem;
         menuItems.forEach(m => m.classList.toggle('is-on', m === en.target));
-        loadAll(en.target.dataset.fillItem);
+        loadAll(main(en.target.dataset.fillItem));
       }
     });
   }, { rootMargin: '-45% 0px -45% 0px' });
@@ -454,8 +470,9 @@ requestAnimationFrame(t => { last = t; frame(t); });
 /* Načítání: nejdřív klíčové snímky kávy (úvod čeká jen na ně), pak zbytek kávy
    a ostatní varianty v pořadí, v jakém je návštěvník na stránce potká. */
 const ready = () => { root.classList.add('cup-ready'); document.dispatchEvent(new Event('cupready')); };
-const keyFrames = order(N('coffee')).slice(0, Math.ceil(N('coffee') / 8));
-Promise.all(keyFrames.map(i => load('coffee', i))).then(ready);
+const C0 = main('coffee');
+const keyFrames = order(N(C0)).slice(0, Math.ceil(N(C0) / 8));
+Promise.all(keyFrames.map(i => load(C0, i))).then(ready);
 beanSheet.src = BASE + 'bean.webp';
 setTimeout(ready, 5000);
 /* Ostatní náplně se stahují, až když se návštěvník blíží k jejich sekci
@@ -468,10 +485,10 @@ const needs = st => {
   if (+d.drain) out.push('drain');
   return out;
 };
-const coffeeDone = Promise.all(keyFrames.map(i => load('coffee', i))).then(() => loadAll('coffee'));
+const coffeeDone = Promise.all(keyFrames.map(i => load(C0, i))).then(() => loadAll(C0));
 const near = new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return;
   near.unobserve(e.target);
-  coffeeDone.then(() => needs(e.target).forEach(v => loadAll(v, v === 'drain' ? DR : N(v), 3)));
+  coffeeDone.then(() => needs(e.target).forEach(v => { const m = v === 'drain' ? v : main(v); loadAll(m, m === 'drain' ? DR : N(m), 3); }));
 }), { rootMargin: '150% 0px 150% 0px' });
 stages.forEach(st => near.observe(st));

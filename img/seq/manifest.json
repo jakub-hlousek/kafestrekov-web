@@ -1,1 +1,1 @@
-{"w": 584, "h": 496, "ax": 274, "ay": 270.3, "unit": 169.7, "n": {"matcha": 144, "cream": 144, "empty": 144, "coffee_saucer": 144, "cream_saucer": 144, "drain": 16, "coffee": 144}}
+{"arc": {"a0": -60, "step": 0.5}, "w": 584, "h": 496, "ax": 274, "ay": 270.3, "unit": 169.7, "n": {"matcha": 144, "cream": 144, "empty": 144, "coffee_saucer": 144, "cream_saucer": 144, "drain": 16, "coffee": 144, "a_coffee": 241}}
