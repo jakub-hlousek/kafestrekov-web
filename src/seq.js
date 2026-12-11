@@ -99,28 +99,42 @@ function drawImg(g, im, x, y, s) {
   g.drawImage(im, x - M.ax * s, y - M.ay * s, M.w * s, M.h * s);
 }
 const SCALE = 0.78;                        // velikost vůči dřívějšímu 3D šálku
+/*
+  Prolínání snímků (sousední natočení i náplně) se skládá v malém pomocném plátně
+  sčítáním s vahami, které dávají dohromady 1. Kreslení přes sebe s průhledností
+  by poloprůhledný stín v půlce přechodu ztmavilo a pak skokem zesvětlilo (blikání).
+*/
+let off = null, octx = null;
 function drawCup(g, x, y, h, c, alpha) {
   const s = SCALE * (h / H_REF) / M.unit;  // vyrenderované px → css px
-  // mezi sousedními snímky (5°) se jemně prolíná, takže otáčení nepůsobí trhaně
+  if (!off) { off = document.createElement('canvas'); off.width = M.w; off.height = M.h; octx = off.getContext('2d'); }
   const deg = ((c.rot % 360) + 360) % 360;
-  blend(g, layers(c), alpha, v => {
+  const parts = [];                        // [obrázek, váha]
+  const L = layers(c), sum = L.reduce((t, [, w]) => t + w, 0) || 1;
+  for (const [v, wv0] of L) {
+    const wv = wv0 / sum;
     if (v === 'coffee' && c.drain > 0.002) {
       const im = frameOf('drain', Math.round(c.drain * (DR - 1)), DR);
-      if (im) drawImg(g, im, x, y, s);
-      return;
+      if (im) parts.push([im, wv]);
+      continue;
     }
-    const FR = N(v), f = deg / (360 / FR);
-    const i0 = Math.floor(f) % FR, i1 = (i0 + 1) % FR, fr = f - Math.floor(f);
-    const a = g.globalAlpha;
-    const A = frameOf(v, fr < 0.5 ? i0 : i1, FR) || frameOf(v.replace('_saucer', ''), Math.round(deg / (360 / N(v.replace('_saucer', '')))) % N(v.replace('_saucer', '')), N(v.replace('_saucer', '')));
-    if (!A) return;
-    drawImg(g, A, x, y, s);
-    // druhý snímek jen přes střed přechodu, ať nevzniká dvojité ouško
-    const B = imgs[v]?.[fr < 0.5 ? i1 : i0];
-    const w = fr < 0.5 ? fr : 1 - fr;
-    if (B?.ok && w > 0.06) { g.globalAlpha = a * w; drawImg(g, pic(B), x, y, s); }
-    warm(v, i0, FR);
-  });
+    const base = v.replace('_saucer', ''), FR = imgs[v] ? N(v) : N(base), set = imgs[v] ? v : base;
+    const f = deg / (360 / FR), i0 = Math.floor(f) % FR, i1 = (i0 + 1) % FR, fr = f - Math.floor(f);
+    const A = imgs[set]?.[i0], B = imgs[set]?.[i1];
+    if (A?.ok && B?.ok) { parts.push([pic(A), wv * (1 - fr)], [pic(B), wv * fr]); }
+    else { const im = frameOf(set, Math.round(f) % FR, FR); if (im) parts.push([im, wv]); }
+    warm(set, i0, FR);
+  }
+  if (!parts.length) return;
+  if (parts.length === 1) { g.globalAlpha = alpha; drawImg(g, parts[0][0], x, y, s); g.globalAlpha = 1; return; }
+  octx.globalCompositeOperation = 'copy';
+  octx.globalAlpha = 1;
+  octx.clearRect(0, 0, M.w, M.h);
+  octx.globalCompositeOperation = 'lighter';
+  const tot = parts.reduce((t, [, w]) => t + w, 0);
+  for (const [im, w] of parts) if (w > 0.002) { octx.globalAlpha = w / tot; octx.drawImage(im, 0, 0, M.w, M.h); }
+  g.globalAlpha = alpha;
+  drawImg(g, off, x, y, s);
   g.globalAlpha = 1;
 }
 
